@@ -1,0 +1,17 @@
+# À ajouter dans configuration.yaml (ou packages)
+
+input_text:
+  mesh_weather_cache:
+    name: "Cache Météo Utilisateurs MeshCore"
+    max: 255
+
+rest_command:
+  get_dynamic_weather:
+    url: "https://wttr.in/{{ city | urlencode }}?format=%l:+%c+%t+(ressenti+%f)+%h+humid.+%w&lang=fr&m"
+    method: GET
+    timeout: 10
+
+  get_weather_forecast:
+    url: "https://wttr.in/{{ city | urlencode }}?format=j1&lang=fr"
+    method: GET
+    timeout: 15
