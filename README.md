@@ -25,7 +25,7 @@ Le bot répond à des commandes pour donner la météo locale sur un réseau Mes
 
   ## Exemple d'utilisation
 
-![Exemple d'échange avec le bot météo](docs/images/exemple-wx.jpeg)
+![Exemple d'échange avec le bot météo](docs/exemple-wx.jpeg)
 
 
 ## Prérequis
