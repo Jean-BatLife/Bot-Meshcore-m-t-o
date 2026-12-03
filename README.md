@@ -1,5 +1,15 @@
 # MeshCore Weather Bot (Home Assistant)
 
+## À propos
+
+Ce dépôt partage du code créé avec l'aide de l'IA (Gemini et Claude).
+C'est un bot qui répond à des commandes pour donner la météo locale sur un
+réseau MeshCore. Il tourne sur Home Assistant.
+
+> ⚠️ Le code est fourni tel quel, sans garantie. Testez-le avant de
+> l'utiliser sur votre installation et adaptez les canaux et la ville par
+> défaut à votre cas.
+
 Bot météo pour réseau [MeshCore](https://meshcore.co.uk), basé sur une automation Home Assistant.
 Il répond aux demandes `wx` sur des canaux MeshCore, avec un cache par utilisateur et une coordination entre bots pour éviter les réponses en double.
 
