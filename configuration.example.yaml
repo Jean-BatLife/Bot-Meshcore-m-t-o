@@ -1,9 +1,15 @@
-# À ajouter dans configuration.yaml (ou packages)
-
 input_text:
   mesh_weather_cache:
     name: "Cache Météo Utilisateurs MeshCore"
     max: 255
+
+input_number:
+  mesh_last_wx_reply:
+    name: "Dernière réponse [Meteo] vue"
+    min: 0
+    max: 99999999999
+    step: 1
+    mode: box
 
 rest_command:
   get_dynamic_weather:
