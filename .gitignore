@@ -1,0 +1,5 @@
+secrets.yaml
+*.token
+.env
+.storage/
+*.log
