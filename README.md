@@ -23,6 +23,11 @@ Le bot répond à des commandes pour donner la météo locale sur un réseau Mes
 - Écoute avant réponse (3-12 s) : si un autre bot répond avant, le sien se tait
 - Préfixe standard `[Meteo]` sur toutes les réponses
 
+  ## Exemple d'utilisation
+
+![Exemple d'échange avec le bot météo](docs/images/exemple-wx.jpeg)
+
+
 ## Prérequis
 
 - Home Assistant avec l'intégration MeshCore (événement `meshcore_message`, action `meshcore.send_channel_message`)
