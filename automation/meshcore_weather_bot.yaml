@@ -3,7 +3,7 @@ description: >-
   wx / !meteo <ville|CP>, wx. (dernière ville), wx+1, wx+2, wx? (debug), help.
   Cache par utilisateur dans input_text.mesh_weather_cache (JSON, 5 entrées
   max). Coordination : écoute avant réponse (3-12 s) et préfixe standard
-  [Meteo] pour éviter le trafic en double entre bots. (V12.3.26)
+  [Meteo] pour éviter le trafic en double entre bots.
 triggers:
   - trigger: event
     event_type: meshcore_message
