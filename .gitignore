@@ -1,5 +1,10 @@
 secrets.yaml
-*.token
-.env
 .storage/
 *.log
+*.db
+*.db-shm
+*.db-wal
+.cloud/
+.HA_VERSION
+known_devices.yaml
+.DS_Store
