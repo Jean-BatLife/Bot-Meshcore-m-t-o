@@ -2,81 +2,100 @@ alias: 'MeshCore - Bot Météo #weather'
 description: >-
   wx / !meteo <ville|CP>, wx. (dernière ville), wx+1, wx+2, wx? (debug), help.
   Cache par utilisateur dans input_text.mesh_weather_cache (JSON, 5 entrées
-  max).
+  max). Coordination : écoute avant réponse (3-12 s) et préfixe standard
+  [Meteo] pour éviter le trafic en double entre bots.
 triggers:
   - trigger: event
     event_type: meshcore_message
 conditions:
   - condition: template
-    value_template: >-
+    value_template: |-
       {% set d = trigger.event.data %}
-      {% set ch = d['channel_idx'] if 'channel_idx' in d else d['channel'] | default(-1) %}
-      {% set out = d['outgoing'] | default(false) %}
-      {{ (ch | string) in ['2', '3'] and not out }}
-  - condition: template
-    value_template: >-
-      {% set m = (trigger.event.data['message'] | default('')) | string | trim %}
-      {% if ': ' in m[:25] and not (m.startswith('!') or m.startswith('/')) %}
-        {% set m = m.split(': ', 1)[1] | trim %}
-      {% endif %}
-      {% set m = m | lower %}
-      {% set starts = ['!meteo', '!météo', 'meteo', 'météo', '!weather', 'weather', '!wx', '/wx', 'wx'] %}
-      {% set ns = namespace(hit=false) %}
-      {% for p in starts %}
-        {% if m == p or m.startswith(p + ' ') or m.startswith(p + '.') or m.startswith(p + '+') or m.startswith(p + '?') %}
-          {% set ns.hit = true %}
-        {% endif %}
-      {% endfor %}
-      {{ m != '' and (ns.hit or m in ['help', '!help', '/help', 'aide', '?', '!aide', '/aide']) }}
+      {% set ch = d['channel_idx'] if 'channel_idx' in d else d.get('channel', -1) %}
+      {{ (ch | string) in ['2', '3'] }}
 actions:
   - variables:
-      d: '{{ trigger.event.data }}'
-      target_channel: >-
+      d: "{{ trigger.event.data }}"
+      is_out: "{{ d.get('outgoing', false) }}"
+      target_channel: |-
         {{ (d['channel_idx'] if 'channel_idx' in d else d['channel']) | string }}
-      raw_full: '{{ (d[''message''] | default('''')) | string | trim }}'
-      has_prefix: >-
+      raw_full: "{{ (d.get('message', '')) | string | trim }}"
+      has_prefix: |-
         {{ ': ' in raw_full[:25] and not (raw_full.startswith('!') or raw_full.startswith('/')) }}
-      raw: '{{ (raw_full.split('': '', 1)[1] | trim) if has_prefix else raw_full }}'
-      cmd: '{{ raw | lower | string }}'
-      sender_raw: >-
+      raw: |-
+        {{ (raw_full.split(': ', 1)[1] | trim) if has_prefix else raw_full }}
+      cmd: "{{ raw | lower | string }}"
+      is_bot_reply: "{{ cmd.startswith('[meteo') }}"
+      is_request: |-
+        {% set starts = ['!meteo', '!météo', 'meteo', 'météo', '!weather', 'weather', '!wx', '/wx', 'wx'] %}
+        {% set ns = namespace(hit=false) %}
+        {% for p in starts %}
+          {% if cmd == p or cmd.startswith(p + ' ') or cmd.startswith(p + '.') or cmd.startswith(p + '+') or cmd.startswith(p + '?') %}
+            {% set ns.hit = true %}
+          {% endif %}
+        {% endfor %}
+        {{ cmd != '' and (ns.hit or cmd in ['help', '!help', '/help', 'aide', '!aide', '/aide', '?']) }}
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ is_bot_reply }}"
+        sequence:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.mesh_last_wx_reply
+            data:
+              value: "{{ now().timestamp() | int }}"
+          - stop: Réponse [Meteo] enregistrée
+      - conditions:
+          - condition: template
+            value_template: "{{ is_out or not is_request }}"
+        sequence:
+          - stop: Pas une demande
+  - variables:
+      t_request: "{{ now().timestamp() | int }}"
+  - delay:
+      seconds: "{{ range(3, 13) | random }}"
+  - condition: template
+    alias: Personne n'a répondu pendant l'attente
+    value_template: |-
+      {{ (states('input_number.mesh_last_wx_reply') | float(0)) < (t_request | float) }}
+  - variables:
+      sender_raw: |-
         {% set ns = namespace(v='') %}
         {% for key in ['sender_name', 'pubkey_prefix', 'sender', 'from', 'name'] %}
           {% if ns.v == '' and key in d and d[key] %}{% set ns.v = d[key] | string %}{% endif %}
         {% endfor %}
         {% if ns.v == '' and has_prefix %}{% set ns.v = raw_full.split(': ', 1)[0] %}{% endif %}
         {{ ns.v | trim }}
-      sender_id: >-
+      sender_id: |-
         {% set s = sender_raw | lower | regex_replace('[^a-z0-9_-]', '') %}
         {{ s[:12] if s | length > 0 else 'default_user' }}
-      is_help: '{{ cmd in [''help'', ''!help'', ''/help'', ''aide'', ''!aide'', ''/aide'', ''?''] }}'
-      is_debug: '{{ cmd.endswith(''?'') and (cmd | length) < 12 and cmd != ''?'' }}'
-      day_offset: >-
+      is_help: "{{ cmd in ['help', '!help', '/help', 'aide', '!aide', '/aide', '?'] }}"
+      is_debug: "{{ cmd.endswith('?') and (cmd | length) < 12 and not is_help }}"
+      day_offset: |-
         {% set c = cmd.replace(' ', '') %}
-        {% if 'après-demain' in cmd or 'apres-demain' in cmd or '+2' in c %}2
-        {%- elif 'demain' in cmd or '+1' in c %}1
-        {%- else %}0{% endif %}
-      extracted_city: >-
+        {% if 'après-demain' in cmd or 'apres-demain' in cmd or '+2' in c %}2{% elif 'demain' in cmd or '+1' in c %}1{% else %}0{% endif %}
+      extracted_city: |-
         {% set c = cmd | regex_replace('^(!meteo|!météo|meteo|météo|!weather|weather|!wx|/wx|wx)', '') %}
         {% set c = c | regex_replace('^[.?]', '') %}
         {% set c = c | regex_replace('^\\s*\\+\\s*[12]', '') %}
         {% set c = c | replace('après-demain', '') | replace('apres-demain', '') | replace('demain', '') %}
         {{ (c | trim) | string }}
-      cache_dict: >-
+      cache_dict: |-
         {% set raw_cache = states('input_text.mesh_weather_cache') %}
         {% if raw_cache not in ['unknown', 'unavailable', ''] %}
           {{ raw_cache | from_json(default={}) }}
         {% else %}
           {{ {} }}
         {% endif %}
-      saved_city: >-
+      saved_city: |-
         {{ (cache_dict[sender_id] | string) if sender_id in cache_dict else '' }}
-      ville: >-
-        {% if (extracted_city | string | length) > 0 %}{{ extracted_city | string }}
-        {% elif (saved_city | length) > 0 %}{{ saved_city }}
-        {% else %}Houdain{% endif %}
-      is_postal: '{{ (ville | string) is match(''^[0-9]{5}$'') }}'
-      query: '{{ ((ville | string) ~ '',France'') if is_postal else (ville | string) }}'
-      new_cache: >-
+      ville: |-
+        {% if (extracted_city | string | length) > 0 %}{{ extracted_city | string }}{% elif (saved_city | length) > 0 %}{{ saved_city }}{% else %}Houdain{% endif %}
+      is_postal: "{{ (ville | string) is match('^[0-9]{5}$') }}"
+      query: |-
+        {{ ((ville | string) ~ ',France') if is_postal else (ville | string) }}
+      new_cache: |-
         {% set ns = namespace(items=[]) %}
         {% for k, v in cache_dict.items() if k != sender_id %}
           {% set ns.items = ns.items + [[k, v | string]] %}
@@ -88,85 +107,89 @@ actions:
   - choose:
       - conditions:
           - condition: template
-            value_template: '{{ is_help }}'
+            value_template: "{{ is_help }}"
         sequence:
           - action: meshcore.send_channel_message
             data:
-              channel_idx: '{{ target_channel }}'
-              message: >-
-                Meteo: wx [ville|CP] | wx. | wx+1 demain | wx+2 apres-demain |
-                wx? debug
+              channel_idx: "{{ target_channel }}"
+              message: "[Meteo] wx [ville|CP] | wx. | wx+1 demain | wx+2 apres-demain | wx? debug"
       - conditions:
           - condition: template
-            value_template: '{{ is_debug }}'
+            value_template: "{{ is_debug }}"
         sequence:
           - action: meshcore.send_channel_message
             data:
-              channel_idx: '{{ target_channel }}'
-              message: >-
-                id={{ sender_id }} | saved={{ saved_city }} | ville={{ ville }}
-                | q={{ query }}
+              channel_idx: "{{ target_channel }}"
+              message: "[Meteo] id={{ sender_id }} | saved={{ saved_city }} | ville={{ ville }} | q={{ query }}"
       - conditions:
           - condition: template
-            value_template: '{{ day_offset | int > 0 }}'
+            value_template: "{{ day_offset | int > 0 }}"
         sequence:
           - action: rest_command.get_weather_forecast
             data:
-              city: '{{ query }}'
+              city: "{{ query }}"
             response_variable: fc
             continue_on_error: true
           - variables:
-              w: >-
+              w: |-
                 {% if fc is defined and fc is mapping and (fc['status'] | default(0)) == 200 %}
                   {% set c = fc['content'] | default({}) %}
                   {{ c if c is mapping else (c | from_json(default={})) }}
                 {% else %}{}{% endif %}
-              ok: >-
+              ok: |-
                 {{ w is mapping and 'weather' in w and (w['weather'] | length) > (day_offset | int) }}
           - variables:
-              jour: '{{ w[''weather''][day_offset | int] if ok else {} }}'
-              area: >-
+              jour: "{{ w['weather'][day_offset | int] if ok else {} }}"
+              area: |-
                 {% if ok and 'nearest_area' in w %}{{ w['nearest_area'][0]['areaName'][0]['value'] | trim }}{% else %}{{ ville | string }}{% endif %}
-              pluie: >-
+              pluie: |-
                 {% if ok %}{{ jour['hourly'] | map(attribute='precipMM') | map('float', 0) | sum | round(1) }}{% else %}0{% endif %}
-              vent: >-
+              vent: |-
                 {% if ok %}{{ jour['hourly'] | map(attribute='windspeedKmph') | map('int', 0) | max }}{% else %}0{% endif %}
               desc: |-
                 {% if ok and (jour['hourly'] | length) > 0 %}
                   {% set h = jour['hourly'][4] if (jour['hourly'] | length) > 4 else jour['hourly'][0] %}
                   {% if 'lang_fr' in h and (h['lang_fr'] | length) > 0 %}{{ h['lang_fr'][0]['value'] | trim }}{% else %}{{ h['weatherDesc'][0]['value'] | trim }}{% endif %}
                 {% endif %}
+          - condition: template
+            alias: Personne n'a répondu pendant la requête
+            value_template: |-
+              {{ (states('input_number.mesh_last_wx_reply') | float(0)) < (t_request | float) }}
           - action: input_text.set_value
             continue_on_error: true
             data:
               entity_id: input_text.mesh_weather_cache
-              value: '{{ new_cache }}'
+              value: "{{ new_cache }}"
           - action: meshcore.send_channel_message
             data:
-              channel_idx: '{{ target_channel }}'
-              message: >-
+              channel_idx: "{{ target_channel }}"
+              message: |-
                 {% if ok %}[Meteo {{ 'demain' if day_offset | int == 1 else 'J+2' }}] {{ area }}: {{ jour['mintempC'] }}/{{ jour['maxtempC'] }}C, {{ desc }}, pluie {{ pluie }}mm, vent {{ vent }}km/h{% else %}[Meteo] Lieu introuvable: {{ ville }}.{% endif %}
     default:
       - action: rest_command.get_dynamic_weather
         data:
-          city: '{{ query }}'
+          city: "{{ query }}"
         response_variable: fc
         continue_on_error: true
       - variables:
-          txt: >-
+          txt: |-
             {% if fc is defined and fc is mapping and (fc['status'] | default(0)) == 200 %}{{ (fc['content'] | default('')) | string | trim }}{% endif %}
-          ok: >-
+          ok: |-
             {{ (txt | length) > 0 and 'Unknown' not in txt and 'ERROR' not in txt }}
+      - condition: template
+        alias: Personne n'a répondu pendant la requête
+        value_template: |-
+          {{ (states('input_number.mesh_last_wx_reply') | float(0)) < (t_request | float) }}
       - action: input_text.set_value
         continue_on_error: true
         data:
           entity_id: input_text.mesh_weather_cache
-          value: '{{ new_cache }}'
+          value: "{{ new_cache }}"
       - action: meshcore.send_channel_message
         data:
-          channel_idx: '{{ target_channel }}'
-          message: >-
+          channel_idx: "{{ target_channel }}"
+          message: |-
             {% if ok %}[Meteo] {{ txt }}{% else %}[Meteo] Lieu introuvable: {{ ville }}. Essaie wx [ville OU CP].{% endif %}
-  - delay: '00:00:05'
-mode: queued
-max: 5
+mode: parallel
+max: 10
+max_exceeded: silent
