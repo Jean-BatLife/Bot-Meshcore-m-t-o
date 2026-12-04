@@ -1,0 +1,100 @@
+alias: MeshCore - Bot ACK Réponse Test
+description: >-
+  Sur le Channel 1 (#test) : répond 'pong !' à 'ping' et 'ACK' à 'test'. Sur le
+  Channel 0 : avertit uniquement pour 'test' de basculer sur #test.
+triggers:
+  - trigger: event
+    event_type: meshcore_message
+    event_data:
+      message_type: channel
+conditions:
+  - condition: template
+    value_template: '{{ not (trigger.event.data.outgoing | default(false)) }}'
+  - condition: template
+    value_template: >-
+      {% set sender = (trigger.event.data.sender_name | default('')) | lower %}
+      {{ not ('bot' in sender or 'room' in sender or 'server' in sender or
+      'gateway' in sender or 'rpt' in sender or 'repeater' in sender) }}
+  - condition: template
+    value_template: >-
+      {% set pk = (trigger.event.data.pubkey_prefix | default('')) | lower %} {%
+      set bot_keys = ['9d90', '175c', 'feda'] %} {{ pk not in bot_keys }}
+  - condition: template
+    value_template: >-
+      {% set m = (trigger.event.data.message | default('')) | string | trim |
+      lower %} {{ not (m.startswith('ack') or m.startswith('pong') or
+      m.startswith('m@i-') or m.startswith('[')) }}
+  - condition: template
+    value_template: >-
+      {% set m = (trigger.event.data.message | default('')) | string | trim |
+      lower %} {{ m | regex_search('^[!/#\.]?\s*(tests?|ping)(\s+\d+)*[^\w]*$',
+      ignorecase=true) }}
+actions:
+  - delay: '00:00:03'
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: >-
+              {% set ch = trigger.event.data.channel_idx |
+              default(trigger.event.data.channel | default(0)) | int %} {{ ch ==
+              1 }}
+        sequence:
+          - choose:
+              - conditions:
+                  - condition: template
+                    value_template: >-
+                      {% set m = (trigger.event.data.message | default('')) |
+                      string | trim | lower %} {{ 'ping' in m }}
+                sequence:
+                  - action: meshcore.send_channel_message
+                    data:
+                      channel_idx: 1
+                      message: >-
+                        {% set name = trigger.event.data.sender_name |
+                        default('Inconnu') %} {% set rx =
+                        trigger.event.data.rx_log_data[0] if
+                        trigger.event.data.rx_log_data is defined and
+                        trigger.event.data.rx_log_data | length > 0 else {} %}
+                        {% set snr = rx.snr | default(trigger.event.data.snr |
+                        default('N/A')) %} {% set rssi = rx.rssi |
+                        default(trigger.event.data.rssi | default('N/A')) %}
+                        pong ! @[{{ name }}] (SNR: {{ snr }} dB | RSSI: {{ rssi
+                        }} dBm)
+            default:
+              - action: meshcore.send_channel_message
+                data:
+                  channel_idx: 1
+                  message: >-
+                    {% set name = trigger.event.data.sender_name |
+                    default('Inconnu') %} {% set rx =
+                    trigger.event.data.rx_log_data[0] if
+                    trigger.event.data.rx_log_data is defined and
+                    trigger.event.data.rx_log_data | length > 0 else {} %} {%
+                    set raw_path = rx.path | default('') %} {% set hops =
+                    (raw_path | length // 4) if raw_path else 0 %} {% set snr =
+                    rx.snr | default(trigger.event.data.snr | default('N/A')) %}
+                    {% set rssi = rx.rssi | default(trigger.event.data.rssi |
+                    default('N/A')) %} ACK @[{{ name }}] | {{ raw_path if
+                    raw_path != '' else 'Direct' }} ({{ hops }} hops) | SNR: {{
+                    snr }} dB | RSSI: {{ rssi }} dBm | reçu à : {{
+                    now().strftime('%H:%M:%S') }}
+      - conditions:
+          - condition: template
+            value_template: >-
+              {% set ch = trigger.event.data.channel_idx |
+              default(trigger.event.data.channel | default(0)) | int %} {% set m
+              = (trigger.event.data.message | default('')) | string | trim |
+              lower %} {{ ch == 0 and m |
+              regex_search('^[!/#\.]?\s*tests?(\s+\d+)*[^\w]*$',
+              ignorecase=true) }}
+        sequence:
+          - action: meshcore.send_channel_message
+            data:
+              channel_idx: 0
+              message: >-
+                {% set name = trigger.event.data.sender_name |
+                default('Inconnu') %} @[{{ name }}] Mauvais canal ! Merci
+                d'utiliser le canal dédié #test pour vos essais afin de
+                préserver le canal général.
+  - delay: '00:00:07'
+mode: single
